@@ -57,7 +57,7 @@ export const DEV_DEMO_ACCOUNTS: readonly DevDemoAccountInfo[] = [
     fullName: 'Alex Rivera',
     organization: 'Acme Corp Legal & InfoSec',
     label: 'Reviewer Demo',
-    summary: 'Create & evaluate proposals. Read-only Knowledge Base.',
+    summary: 'Check proposals, review violations, and accept or edit AI-suggested corrections.',
   },
   {
     email: 'admin@policypilot.ai',
@@ -65,7 +65,7 @@ export const DEV_DEMO_ACCOUNTS: readonly DevDemoAccountInfo[] = [
     fullName: 'MHK',
     organization: 'PolicyPilot Compliance Ops',
     label: 'Admin Demo',
-    summary: 'Full access, including adding & toggling Knowledge Base rules.',
+    summary: 'Manage policies, compliance rules, custom agents, and system settings.',
   },
 ] as const;
 

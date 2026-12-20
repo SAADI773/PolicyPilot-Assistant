@@ -183,15 +183,18 @@ export async function buildAgentFromConditionOnBackend(payload: {
 
 export async function deleteCustomAgentOnBackend(agentId: string): Promise<void> {
   const { agents } = getBackendEndpoints();
-  await fetch(`${agents}/${encodeURIComponent(agentId)}`, {
+  const res = await fetch(`${agents}/${encodeURIComponent(agentId)}`, {
     method: 'DELETE',
     headers: {
       ...getAuthHeaders(),
     },
     credentials: 'include',
-  }).catch(() => {
-    // Allow client deletion even if agent was only created locally
   });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(
+      await parseErrorResponse(res, 'Admin role required to delete custom agents.')
+    );
+  }
 }
 
 export async function evaluateWithAgentOnBackend(payload: {

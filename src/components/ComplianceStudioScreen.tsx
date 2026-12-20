@@ -8,6 +8,7 @@ import {
   Eye,
   FileText,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   RotateCcw,
@@ -22,7 +23,9 @@ import {
   StudioDocument,
   StudioPolicyAgent,
   StudioRule,
+  UserRole,
 } from '../types/compliance';
+import { hasPermission } from '../services/permissions';
 import {
   buildPolicyAgentFromDocument,
   evaluateStudioDocument,
@@ -55,6 +58,8 @@ interface ComplianceStudioScreenProps {
     rules: StudioRule[];
   }) => void;
   onShowToast?: (msg: string) => void;
+  userRole?: UserRole;
+  onOpenLogin?: () => void;
 }
 
 function nowTime(): string {
@@ -71,7 +76,11 @@ const INITIAL_RULES: StudioRule[] = [
 export function ComplianceStudioScreen({
   onSendToWorkspace,
   onShowToast,
+  userRole = 'reviewer',
+  onOpenLogin,
 }: ComplianceStudioScreenProps) {
+  const canManageRules = hasPermission(userRole, 'rules.manage');
+  const canManageAgents = hasPermission(userRole, 'agents.manage');
   const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
   const [agents, setAgents] = useState<StudioPolicyAgent[]>(() =>
     STARTER_POLICY_AGENTS.map((a) => ({ ...a }))
@@ -291,6 +300,12 @@ export function ComplianceStudioScreen({
   };
 
   const handleBuildAgentFromPolicy = () => {
+    if (!canManageAgents) {
+      const msg = 'Admin role required to create policy agents.';
+      setBannerText(msg);
+      onShowToast?.(msg);
+      return;
+    }
     if (!agentNameInput.trim()) {
       setBannerText('Please give your new Policy Agent a name first.');
       return;
@@ -327,6 +342,13 @@ export function ComplianceStudioScreen({
   };
 
   const handleBuildAgentFromCondition = async () => {
+    if (!canManageAgents) {
+      const msg = 'Admin role required to create custom AI agents.';
+      setAgentBuildError(msg);
+      setBannerText(msg);
+      onShowToast?.(msg);
+      return;
+    }
     const trimmedCondition = agentConditionInput.trim();
     if (trimmedCondition.length < 8) {
       setAgentBuildError('Please describe the condition your AI agent should check.');
@@ -425,8 +447,27 @@ export function ComplianceStudioScreen({
     }
   };
 
-  const handleDeleteAgent = (agentId: string) => {
+  const handleDeleteAgent = async (agentId: string) => {
+    if (!canManageAgents) {
+      const msg = 'Admin role required to delete custom agents.';
+      setBannerText(msg);
+      onShowToast?.(msg);
+      return;
+    }
     const target = agents.find((a) => a.id === agentId);
+    if (target?.sourceType === 'condition') {
+      try {
+        await deleteCustomAgentOnBackend(agentId);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Admin role required to delete custom agents.';
+        setBannerText(msg);
+        onShowToast?.(msg);
+        return;
+      }
+    }
     setAgents((prev) => prev.filter((a) => a.id !== agentId));
     setRules((prev) => prev.filter((r) => r.agentId !== agentId));
     if (selectedAgentId === agentId) {
@@ -434,9 +475,6 @@ export function ComplianceStudioScreen({
     }
     setAiEvalResult(null);
     setScoreOverride(null);
-    if (target?.sourceType === 'condition') {
-      void deleteCustomAgentOnBackend(agentId);
-    }
     if (target) {
       appendLog('PolicyPilot', `Removed Policy Agent "${target.name}" and its rules.`);
       onShowToast?.(`Removed "${target.name}"`);
@@ -460,6 +498,12 @@ export function ComplianceStudioScreen({
   };
 
   const handleGenerateRuleProposal = () => {
+    if (!canManageRules) {
+      const msg = 'Admin role required to create compliance rules.';
+      setBannerText(msg);
+      onShowToast?.(msg);
+      return;
+    }
     if (!rulePrompt.trim()) {
       setBannerText('Please describe a rule requirement first.');
       return;
@@ -476,6 +520,12 @@ export function ComplianceStudioScreen({
   };
 
   const handleAgreePendingRule = () => {
+    if (!canManageRules) {
+      const msg = 'Admin role required to activate compliance rules.';
+      setBannerText(msg);
+      onShowToast?.(msg);
+      return;
+    }
     if (!pendingAiRule) return;
     if (pendingAiRule.triggers.length === 0) {
       setBannerText('Please keep at least one trigger phrase before agreeing.');
@@ -510,6 +560,12 @@ export function ComplianceStudioScreen({
   };
 
   const handleLoadStarterPack = (pack: 'gdpr' | 'ai_data' | 'full') => {
+    if (!canManageRules) {
+      const msg = 'Admin role required to load starter rule packs.';
+      setBannerText(msg);
+      onShowToast?.(msg);
+      return;
+    }
     if (pack === 'gdpr') {
       setRules([
         { ...STARTER_STUDIO_RULES.gdpr_breach },
@@ -532,6 +588,10 @@ export function ComplianceStudioScreen({
   };
 
   const handleToggleRule = (ruleId: string) => {
+    if (!canManageRules) {
+      onShowToast?.('Admin role required to toggle compliance rules.');
+      return;
+    }
     setRules((prev) =>
       prev.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
     );
@@ -539,6 +599,10 @@ export function ComplianceStudioScreen({
   };
 
   const handleDeleteRule = (ruleId: string) => {
+    if (!canManageRules) {
+      onShowToast?.('Admin role required to delete compliance rules.');
+      return;
+    }
     const target = rules.find((r) => r.id === ruleId);
     setRules((prev) => prev.filter((r) => r.id !== ruleId));
     setScoreOverride(null);
@@ -546,6 +610,10 @@ export function ComplianceStudioScreen({
   };
 
   const openManualAdd = () => {
+    if (!canManageRules) {
+      onShowToast?.('Admin role required to add compliance rules.');
+      return;
+    }
     setManualEditId(null);
     setManualTitle('');
     setManualCitation('INTERNAL-POL');
@@ -556,6 +624,10 @@ export function ComplianceStudioScreen({
   };
 
   const openManualEdit = (rule: StudioRule) => {
+    if (!canManageRules) {
+      onShowToast?.('Admin role required to edit compliance rules.');
+      return;
+    }
     setManualEditId(rule.id);
     setManualTitle(rule.title);
     setManualCitation(rule.citation);
@@ -566,6 +638,10 @@ export function ComplianceStudioScreen({
   };
 
   const handleSaveManualRule = () => {
+    if (!canManageRules) {
+      onShowToast?.('Admin role required to save compliance rules.');
+      return;
+    }
     const triggers = manualTriggers
       .split(',')
       .map((s) => s.trim())
@@ -1057,6 +1133,7 @@ export function ComplianceStudioScreen({
             >
               <span className="font-mono font-bold">1.</span>
               <span>Add Rules</span>
+              {!canManageRules && <Lock className="h-3 w-3 opacity-75" aria-label="Read-only for Reviewer" />}
               <span className="font-mono text-[11px] opacity-80 tabular-nums">
                 ({activeRulesCount})
               </span>
@@ -1183,6 +1260,25 @@ export function ComplianceStudioScreen({
               Next: Add Proposals →
             </button>
           </div>
+
+          {/* Role Access Notice */}
+          {!canManageRules && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-medium">
+                <Lock className="h-4 w-4 text-amber-500 shrink-0" />
+                Reviewer mode (read-only rules) — pick an active policy agent and proceed to Steps 2 &amp; 3 to check proposals, review violations, and accept or edit AI-suggested corrections. Only Admins can create, edit, toggle, or delete rules and custom agents.
+              </span>
+              {onOpenLogin && (
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Sign in as Admin
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Policy Document Upload & AI Agent Builder */}
           <div className="rounded-3xl border border-indigo-500/30 dark:border-indigo-400/25 bg-white dark:bg-[#111827]/90 p-6 shadow-sm">
@@ -1333,11 +1429,17 @@ export function ComplianceStudioScreen({
                       </span>
                       <button
                         type="button"
-                        disabled={isBuildingAgent}
+                        disabled={isBuildingAgent || !canManageAgents}
+                        title={!canManageAgents ? 'Admin role required to create custom AI agents' : undefined}
                         onClick={handleBuildAgentFromCondition}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60 transition"
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50 disabled:cursor-not-allowed transition"
                       >
-                        {isBuildingAgent ? (
+                        {!canManageAgents ? (
+                          <>
+                            <Lock className="h-4 w-4" />
+                            Admin Only
+                          </>
+                        ) : isBuildingAgent ? (
                           <>
                             <Loader2 className="h-4 w-4 animate-spin" />
                             Creating Agent with AI...
@@ -1422,12 +1524,17 @@ export function ComplianceStudioScreen({
                       </span>
                       <button
                         type="button"
-                        disabled={isBuildingAgent}
+                        disabled={isBuildingAgent || !canManageAgents}
+                        title={!canManageAgents ? 'Admin role required to create policy agents' : undefined}
                         onClick={handleBuildAgentFromPolicy}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60 transition"
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition"
                       >
-                        <Bot className="h-4 w-4" />
-                        {isBuildingAgent ? 'Building Agent...' : 'Create Policy Agent'}
+                        {!canManageAgents ? <Lock className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+                        {!canManageAgents
+                          ? 'Admin Only'
+                          : isBuildingAgent
+                          ? 'Building Agent...'
+                          : 'Create Policy Agent'}
                       </button>
                     </div>
                   </div>
@@ -1488,10 +1595,10 @@ export function ComplianceStudioScreen({
                             </div>
                           </div>
 
-                          {!isBuiltIn && (
+                          {!isBuiltIn && canManageAgents && (
                             <button
                               type="button"
-                              onClick={() => handleDeleteAgent(agent.id)}
+                              onClick={() => void handleDeleteAgent(agent.id)}
                               className="cursor-pointer rounded-lg p-1.5 text-rose-500 hover:bg-rose-500/15 shrink-0"
                               aria-label={`Delete ${agent.name}`}
                             >
@@ -1584,18 +1691,22 @@ export function ComplianceStudioScreen({
               <div className="pt-1 flex justify-end">
                 <button
                   type="button"
-                  disabled={isSynthesizing}
+                  disabled={isSynthesizing || !canManageRules}
+                  title={!canManageRules ? 'Admin role required to create rules' : undefined}
                   onClick={handleGenerateRuleProposal}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60 transition"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition"
                 >
-                  {isSynthesizing
+                  {!canManageRules && <Lock className="h-4 w-4" />}
+                  {!canManageRules
+                    ? 'Admin Only'
+                    : isSynthesizing
                     ? 'Creating Rule...'
                     : 'Preview Rule'}
                 </button>
               </div>
 
               {/* Pending Approval Card */}
-              {pendingAiRule && (
+              {canManageRules && pendingAiRule && (
                 <div className="mt-4 rounded-2xl border border-indigo-500/45 bg-indigo-50/70 dark:bg-indigo-950/25 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-bold uppercase text-indigo-600 dark:text-indigo-300">
@@ -1752,10 +1863,12 @@ export function ComplianceStudioScreen({
                 </div>
                 <button
                   type="button"
+                  disabled={!canManageRules}
+                  title={!canManageRules ? 'Admin role required to add manual rules' : undefined}
                   onClick={openManualAdd}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-slate-100 dark:bg-white/10 px-3.5 py-2 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-white/15 transition"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-slate-100 dark:bg-white/10 px-3.5 py-2 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-white/15 disabled:opacity-50 disabled:cursor-not-allowed transition"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  {canManageRules ? <Plus className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
                   Manual Rule
                 </button>
               </div>
@@ -1766,28 +1879,31 @@ export function ComplianceStudioScreen({
                 </span>
                 <button
                   type="button"
+                  disabled={!canManageRules}
                   onClick={() => handleLoadStarterPack('gdpr')}
-                  className="cursor-pointer rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-200 hover:bg-indigo-500/20"
+                  className="cursor-pointer rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   GDPR Core (2)
                 </button>
                 <button
                   type="button"
+                  disabled={!canManageRules}
                   onClick={() => handleLoadStarterPack('ai_data')}
-                  className="cursor-pointer rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-200 hover:bg-emerald-500/20"
+                  className="cursor-pointer rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Zero AI Training &amp; Erasure (2)
                 </button>
                 <button
                   type="button"
+                  disabled={!canManageRules}
                   onClick={() => handleLoadStarterPack('full')}
-                  className="cursor-pointer rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 px-2.5 py-1 font-mono text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10"
+                  className="cursor-pointer rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 px-2.5 py-1 font-mono text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   All 4 Starter Rules
                 </button>
               </div>
 
-              {showManualForm && (
+              {canManageRules && showManualForm && (
                 <div className="mt-4 rounded-2xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-[#080C14] p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs font-bold uppercase text-indigo-600 dark:text-indigo-300">
@@ -1877,8 +1993,10 @@ export function ComplianceStudioScreen({
                           <input
                             type="checkbox"
                             checked={rule.enabled}
+                            disabled={!canManageRules}
+                            title={!canManageRules ? 'Admin role required to toggle compliance rules' : undefined}
                             onChange={() => handleToggleRule(rule.id)}
-                            className="mt-1 h-4 w-4 cursor-pointer rounded accent-indigo-500"
+                            className="mt-1 h-4 w-4 cursor-pointer rounded accent-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
                           />
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -1905,24 +2023,31 @@ export function ComplianceStudioScreen({
                             </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openManualEdit(rule)}
-                            className="cursor-pointer rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white"
-                            aria-label={`Edit ${rule.title}`}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRule(rule.id)}
-                            className="cursor-pointer rounded-lg p-1.5 text-rose-500 hover:bg-rose-500/15"
-                            aria-label={`Delete ${rule.title}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                        {canManageRules ? (
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openManualEdit(rule)}
+                              className="cursor-pointer rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white"
+                              aria-label={`Edit ${rule.title}`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRule(rule.id)}
+                              className="cursor-pointer rounded-lg p-1.5 text-rose-500 hover:bg-rose-500/15"
+                              aria-label={`Delete ${rule.title}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-mono text-slate-400">
+                            <Lock className="h-3 w-3" />
+                            Read-only
+                          </span>
+                        )}
                       </div>
 
                       <div className="mt-2.5 flex flex-wrap gap-x-2 gap-y-1 pl-7 font-mono text-[11px] text-slate-600 dark:text-slate-400">

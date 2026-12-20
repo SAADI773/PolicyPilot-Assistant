@@ -133,7 +133,7 @@ export function KnowledgeBaseScreen({
         <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-4 py-3 text-xs text-violet-800 dark:text-violet-200 flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 font-medium">
             <Shield className="h-4 w-4 text-violet-500 shrink-0" />
-            Admin access enabled — you can add new rules and toggle rulebooks between Active and Paused.
+            Admin access — you manage policies, compliance rules, custom AI agents, and system settings.
           </span>
           <span className="font-mono text-[10px] uppercase tracking-wider text-violet-600 dark:text-violet-300">
             Role: Admin
@@ -143,7 +143,7 @@ export function KnowledgeBaseScreen({
         <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 font-medium">
             <Lock className="h-4 w-4 text-amber-500 shrink-0" />
-            Reviewer access — you can search active rules and create or evaluate proposals. Only Admins can add or toggle Knowledge Base rules.
+            Reviewer access (read-only rules) — you can search policies, check proposals, review violations, and accept or edit AI-suggested corrections. Only Admins can add or toggle policies.
           </span>
           {onOpenLogin && (
             <button

@@ -402,11 +402,73 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): vo
     return;
   }
   if (req.authUser.role !== 'admin') {
-    res.status(403).json({ error: 'Admin role is required for this action.' });
+    res.status(403).json({
+      error: 'Admin role is required for this action. Reviewers may only check proposals, review violations, and decide on AI-suggested corrections.',
+    });
     return;
   }
   next();
 }
+
+function verifySameOrigin(req: Request, res: Response, next: NextFunction): void {
+  const mutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
+  if (!mutating) {
+    next();
+    return;
+  }
+  // Requests carrying an explicit Bearer token are not vulnerable to cookie CSRF.
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    next();
+    return;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  if (!cookies[SESSION_COOKIE]) {
+    next();
+    return;
+  }
+  const originHeader = req.headers.origin;
+  if (!originHeader) {
+    next();
+    return;
+  }
+  try {
+    const originHost = new URL(originHeader).host.toLowerCase();
+    const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (expectedHost && originHost !== expectedHost) {
+      res.status(403).json({ error: 'Cross-origin state-changing request rejected.' });
+      return;
+    }
+  } catch {
+    res.status(403).json({ error: 'Invalid request origin.' });
+    return;
+  }
+  next();
+}
+
+const ROLE_PRIVILEGES = {
+  admin: [
+    'policies.manage',
+    'rules.manage',
+    'agents.manage',
+    'settings.system',
+    'proposals.check',
+    'violations.review',
+    'corrections.decide',
+    'audit.view',
+    'profile.edit',
+  ],
+  reviewer: [
+    'proposals.check',
+    'violations.review',
+    'corrections.decide',
+    'audit.view',
+    'profile.edit',
+  ],
+} as const;
 
 // ---------- Gemini Helpers with Retry & Clear Error Propagation ----------
 function getUpstreamStatus(err: unknown): number {
@@ -513,6 +575,7 @@ function summarizeActiveRules(rules: RegulationItem[]): string {
 // ---------- Express App Setup ----------
 const app = express();
 app.use(express.json({ limit: '2mb' }));
+app.use(verifySameOrigin);
 app.use(attachSession);
 
 // Health Check
@@ -750,6 +813,23 @@ app.get('/api/usage', (_req, res) => {
     activeRulesCount: regulationsStore.filter((r) => r.status === 'Active').length,
     totalAuditEvents: auditLogsStore.length,
     aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+  });
+});
+
+app.get('/api/roles', (_req, res) => {
+  res.json({ roles: ROLE_PRIVILEGES });
+});
+
+app.get('/api/system/settings', requireAdmin, (_req, res) => {
+  res.json({
+    mode: IS_PROD ? 'production' : 'development',
+    model: MODEL_NAME,
+    aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    activeRulesCount: regulationsStore.filter((r) => r.status === 'Active').length,
+    totalRulesCount: regulationsStore.length,
+    customAgentsCount: customAgentsStore.length,
+    sessionTtlHours: SESSION_TTL_MS / (1000 * 60 * 60),
+    devRoleSwitchEnabled: !IS_PROD,
   });
 });
 
@@ -1131,7 +1211,7 @@ app.get('/api/agents', (_req, res) => {
   });
 });
 
-app.post('/api/agents/build', async (req: AuthedRequest, res) => {
+app.post('/api/agents/build', requireAdmin, async (req: AuthedRequest, res) => {
   const condition =
     typeof req.body?.condition === 'string' ? req.body.condition.trim() : '';
   const requestedName =
@@ -1239,7 +1319,7 @@ Guidelines:
   }
 });
 
-app.delete('/api/agents/:id', (req: AuthedRequest, res) => {
+app.delete('/api/agents/:id', requireAdmin, (req: AuthedRequest, res) => {
   const idx = customAgentsStore.findIndex((entry) => entry.agent.id === req.params.id);
   if (idx === -1) {
     res.status(404).json({ error: 'Custom agent not found.' });
@@ -1247,8 +1327,8 @@ app.delete('/api/agents/:id', (req: AuthedRequest, res) => {
   }
   const removed = customAgentsStore.splice(idx, 1)[0];
   recordAudit(
-    req.authUser?.fullName ?? 'Guest Reviewer',
-    req.authUser?.role ?? 'reviewer',
+    req.authUser!.fullName,
+    req.authUser!.role,
     'AGENT_DELETED',
     `Removed custom agent "${removed.agent.name}".`
   );

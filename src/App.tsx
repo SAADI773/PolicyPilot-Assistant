@@ -831,6 +831,8 @@ export default function App() {
           <ComplianceStudioScreen
             onSendToWorkspace={handleSendStudioToWorkspace}
             onShowToast={showToast}
+            userRole={currentRole}
+            onOpenLogin={() => setScreen('login')}
           />
         )}
 
